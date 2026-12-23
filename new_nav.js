@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-23-mobile-child-row-scroll';
+    window.navVersion = '2026-12-23-mobile-compact-scroll-row';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -398,7 +398,8 @@ function initNavigationScript() {
             bodyContainer.style.removeProperty('margin-top');
             return;
         }
-        // The child row is not sticky, so the fixed header offset is the pill row only.
+        // The in-flow child row is not sticky. The fixed header offset is the
+        // pill row, or the compact title/children row after scroll-down.
         bodyContainer.style.setProperty('margin-top', `${header.offsetHeight}px`, 'important');
     }
 
@@ -422,6 +423,8 @@ function initNavigationScript() {
         <style>
             :root { --primary: #000; --nav-bg: #ffffff; --pill-bg: #f1f3f5; --text-inactive: #000000; --dropdown-glass: rgba(255, 255, 255, 0.95); --separator-color: #e9ecef; }
             #village-nav-container { background: var(--nav-bg); padding: 12px 0 0 0; width: 100%; position: relative; box-sizing: border-box; z-index: 8; overflow: visible; }
+            #mobile-compact-scroll-row { display: none; }
+            #mobile-next-read-slot { display: none; }
             @media (min-width: 991px) {
                 #nav.show-below-new-nav { display: block !important; position: relative; top: 0; margin-top: 0; z-index: 999; width: 100%; }
             }
@@ -513,12 +516,43 @@ function initNavigationScript() {
                 .top-row { padding-left: 10px; position: relative; transition: opacity 0.25s ease; }
                 #village-nav-mobile-child-host { width: 100%; background: var(--nav-bg); position: static; }
                 #village-nav-mobile-child-host .bottom-row { margin-top: 0 !important; }
+                #mobile-compact-scroll-row {
+                    display: none;
+                    align-items: center;
+                    width: 100%;
+                    min-height: 36px;
+                    padding: 6px 0 8px 10px;
+                    box-sizing: border-box;
+                    gap: 10px;
+                }
+                #mobile-compact-section-title {
+                    flex-shrink: 0;
+                    max-width: 46%;
+                    font-size: 15px;
+                    font-weight: 700;
+                    line-height: 1.2;
+                    color: #111827;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+                #mobile-compact-children {
+                    display: flex;
+                    align-items: center;
+                    min-width: 0;
+                    flex: 1;
+                    overflow-x: auto;
+                    -webkit-overflow-scrolling: touch;
+                    scrollbar-width: none;
+                }
+                #mobile-compact-children::-webkit-scrollbar { display: none; }
+                #mobile-compact-children > * + * { margin-left: 16px; }
                 #mobile-next-read-slot {
                     display: none;
                     align-items: center;
                     width: 100%;
                     min-height: 36px;
-                    padding: 6px 10px 8px 10px;
+                    padding: 2px 0 8px 10px;
                     box-sizing: border-box;
                     opacity: 0;
                     pointer-events: none;
@@ -543,12 +577,11 @@ function initNavigationScript() {
                     overflow: hidden;
                     text-overflow: ellipsis;
                 }
-                #village-nav-container.mobile-next-read-active .top-row {
-                    opacity: 0;
-                    pointer-events: none;
-                    position: absolute;
-                    left: 0;
-                    right: 0;
+                #village-nav-container.mobile-compact-scroll-active .top-row {
+                    display: none !important;
+                }
+                #village-nav-container.mobile-compact-scroll-active #mobile-compact-scroll-row {
+                    display: flex;
                 }
                 #village-nav-container.mobile-next-read-active #mobile-next-read-slot {
                     display: flex;
@@ -2361,13 +2394,18 @@ function initNavigationScript() {
             return;
         }
 
-        // Mobile replaces the bottom next-read bar with a pill-row swap.
+        // Mobile keeps the bottom next-read bar off. The compact scroll row
+        // shows the recommendation on the row below the section title.
         if (isMobileNavViewport()) {
             removeBottomTrendingStoryBar();
             mobileNextReadItem = nextItem;
             renderMobileNextReadSlot(nextItem);
             bindMobileNextReadScroll();
-            handleMobileNextReadScroll();
+            const container = document.getElementById('village-nav-container');
+            if (container && container.classList.contains('mobile-compact-scroll-active')) {
+                setMobileNextReadActive(true);
+                syncBodyContainerTopOffset();
+            }
             return;
         }
 
@@ -3126,14 +3164,86 @@ function initNavigationScript() {
         const wrapper = document.querySelector('#village-nav-container .nav-content-wrapper');
         const topRow = document.getElementById('main-top-row');
         if (!wrapper || !topRow) return null;
+        const compactRow = ensureMobileCompactScrollRow();
         let slot = document.getElementById('mobile-next-read-slot');
         if (!slot) {
             slot = document.createElement('div');
             slot.id = 'mobile-next-read-slot';
             slot.setAttribute('aria-live', 'polite');
-            topRow.insertAdjacentElement('afterend', slot);
+        }
+        const anchor = compactRow || topRow;
+        if (slot.previousElementSibling !== anchor) {
+            anchor.insertAdjacentElement('afterend', slot);
         }
         return slot;
+    }
+
+    function ensureMobileCompactScrollRow() {
+        const wrapper = document.querySelector('#village-nav-container .nav-content-wrapper');
+        const topRow = document.getElementById('main-top-row');
+        if (!wrapper || !topRow) return null;
+        let row = document.getElementById('mobile-compact-scroll-row');
+        if (!row) {
+            row = document.createElement('div');
+            row.id = 'mobile-compact-scroll-row';
+            const title = document.createElement('div');
+            title.id = 'mobile-compact-section-title';
+            const children = document.createElement('div');
+            children.id = 'mobile-compact-children';
+            children.className = 'hide-scrollbar';
+            row.appendChild(title);
+            row.appendChild(children);
+        }
+        if (row.previousElementSibling !== topRow) {
+            topRow.insertAdjacentElement('afterend', row);
+        }
+        bindMobileCompactChildClicks(row);
+        return row;
+    }
+
+    function bindMobileCompactChildClicks(row) {
+        if (!row || row.dataset.childClickBound === '1') return;
+        row.dataset.childClickBound = '1';
+        row.addEventListener('click', (e) => {
+            const childLink = e.target && e.target.closest ? e.target.closest('#mobile-compact-children .text-link') : null;
+            if (!childLink) return;
+            triggerPostHogRecording('nav_child_link_click', {
+                href: childLink.href || '',
+                link_text: (childLink.textContent && childLink.textContent.trim) ? childLink.textContent.trim() : ''
+            });
+        });
+    }
+
+    function getMobileCompactSectionTitle() {
+        const commContainer = document.getElementById('comm-container');
+        const communityLabel = document.getElementById('community-label');
+        if (commContainer && commContainer.classList.contains('active') && communityLabel) {
+            const communityText = communityLabel.textContent ? communityLabel.textContent.trim() : '';
+            if (communityText) return communityText;
+        }
+        const activePill = document.querySelector('#main-top-row .category-pill.active');
+        if (!activePill) return '';
+        const label = activePill.querySelector('span:last-of-type');
+        const text = (label && label.textContent) ? label.textContent.trim() : (activePill.textContent || '').trim();
+        return text;
+    }
+
+    function renderMobileCompactScrollRow() {
+        const row = ensureMobileCompactScrollRow();
+        if (!row) return;
+        const title = document.getElementById('mobile-compact-section-title');
+        const children = document.getElementById('mobile-compact-children');
+        if (!title || !children) return;
+
+        const sectionTitle = getMobileCompactSectionTitle();
+        title.textContent = sectionTitle;
+        title.hidden = !sectionTitle;
+
+        children.innerHTML = '';
+        document.querySelectorAll('.bottom-row.active .text-link').forEach(link => {
+            children.appendChild(link.cloneNode(true));
+        });
+        children.hidden = !children.childElementCount;
     }
 
     function renderMobileNextReadSlot(nextItem) {
@@ -3148,7 +3258,7 @@ function initNavigationScript() {
         storyLink.href = nextItem.link;
         storyLink.textContent = nextItem.title;
         storyLink.addEventListener('click', () => {
-            triggerPostHogRecording('nav_next_read_click', { destination_url: nextItem.link, source: 'mobile_pill_slot' });
+            triggerPostHogRecording('nav_next_read_click', { destination_url: nextItem.link, source: 'mobile_compact_row' });
         });
         slot.appendChild(label);
         slot.appendChild(storyLink);
@@ -3161,9 +3271,23 @@ function initNavigationScript() {
         container.classList.toggle('mobile-next-read-active', shouldShow);
     }
 
+    function canShowMobileCompactScrollRow() {
+        return !!(getMobileCompactSectionTitle() || document.querySelector('.bottom-row.active .text-link'));
+    }
+
+    function setMobileCompactScrollActive(active) {
+        const container = document.getElementById('village-nav-container');
+        if (!container) return;
+        const shouldShow = !!active && isMobileNavViewport() && canShowMobileCompactScrollRow();
+        if (shouldShow) renderMobileCompactScrollRow();
+        container.classList.toggle('mobile-compact-scroll-active', shouldShow);
+        setMobileNextReadActive(!!active);
+        syncBodyContainerTopOffset();
+    }
+
     function handleMobileNextReadScroll() {
-        if (!isMobileNavViewport() || !mobileNextReadItem) {
-            setMobileNextReadActive(false);
+        if (!isMobileNavViewport()) {
+            setMobileCompactScrollActive(false);
             mobileNextReadLastScrollY = getCurrentScrollTop();
             return;
         }
@@ -3171,11 +3295,11 @@ function initNavigationScript() {
         const delta = currentY - mobileNextReadLastScrollY;
         mobileNextReadLastScrollY = currentY;
         if (currentY < MOBILE_NEXT_READ_SHOW_SCROLL_PX) {
-            setMobileNextReadActive(false);
+            setMobileCompactScrollActive(false);
             return;
         }
-        if (delta > 4) setMobileNextReadActive(true);
-        else if (delta < -4) setMobileNextReadActive(false);
+        if (delta > 4) setMobileCompactScrollActive(true);
+        else if (delta < -4) setMobileCompactScrollActive(false);
     }
 
     function bindMobileNextReadScroll() {
@@ -3192,18 +3316,30 @@ function initNavigationScript() {
         if (slot) slot.innerHTML = '';
     }
 
+    function clearMobileCompactScrollRow() {
+        setMobileCompactScrollActive(false);
+        const row = document.getElementById('mobile-compact-scroll-row');
+        if (row) row.remove();
+    }
+
     function syncMobileNavLayout() {
         if (!isMobileNavViewport()) {
             restoreDesktopChildRows();
+            clearMobileCompactScrollRow();
             clearMobileNextRead();
             syncBodyContainerTopOffset();
             return;
         }
         relocateMobileChildRows();
+        bindMobileNextReadScroll();
         const activeBottomRow = document.querySelector('.bottom-row.active .bottom-row-inner');
         if (activeBottomRow) {
             activeBottomRow.style.paddingLeft = '';
             updateScrollFades(activeBottomRow);
+        }
+        const container = document.getElementById('village-nav-container');
+        if (container && container.classList.contains('mobile-compact-scroll-active')) {
+            renderMobileCompactScrollRow();
         }
         syncBodyContainerTopOffset();
     }
