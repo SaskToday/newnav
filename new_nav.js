@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-02-24-next-read-feed-simplify';
+    window.navVersion = '2026-12-23-mobile-pills-next-read';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -376,9 +376,22 @@ function initNavigationScript() {
         return !!resolveActiveParentFromPath(path);
     }
 
+    function isMobileNavViewport() {
+        return window.innerWidth <= 991;
+    }
+
     function syncBodyContainerTopOffset() {
         const hasActiveBottomRow = !!document.querySelector('.bottom-row.active');
         document.documentElement.classList.toggle('vm-nav-has-secondary-row', hasActiveBottomRow);
+        const bodyContainer = document.getElementById('body-container');
+        const header = document.querySelector('header');
+        if (!bodyContainer || !header) return;
+        if (!isMobileNavViewport() || getComputedStyle(header).position !== 'fixed') {
+            bodyContainer.style.removeProperty('margin-top');
+            return;
+        }
+        // Child row is divorced from the mobile header, so offset to the header that remains.
+        bodyContainer.style.setProperty('margin-top', `${header.offsetHeight}px`, 'important');
     }
 
     const bodyOffsetStyleId = 'vm-nav-body-offset-style';
@@ -487,7 +500,52 @@ function initNavigationScript() {
 
             @media (max-width: 991px) {
                 #home-trigger { display: none !important; }
-                .top-row { padding-left: 10px; position: relative; }
+                .category-icon-wrapper { display: none !important; }
+                .top-row { padding-left: 10px; position: relative; transition: opacity 0.25s ease; }
+                #village-nav-mobile-child-host { width: 100%; background: var(--nav-bg); }
+                #village-nav-mobile-child-host .bottom-row { margin-top: 0 !important; }
+                #mobile-next-read-slot {
+                    display: none;
+                    align-items: center;
+                    width: 100%;
+                    min-height: 36px;
+                    padding: 6px 10px 8px 10px;
+                    box-sizing: border-box;
+                    opacity: 0;
+                    pointer-events: none;
+                    transition: opacity 0.25s ease;
+                }
+                #mobile-next-read-slot .label {
+                    flex-shrink: 0;
+                    margin-right: 8px;
+                    font-size: 10px;
+                    font-weight: 700;
+                    letter-spacing: 0.08em;
+                    text-transform: uppercase;
+                    color: #830d16;
+                }
+                #mobile-next-read-slot .story-link {
+                    min-width: 0;
+                    color: #111827;
+                    font-size: 13px;
+                    font-weight: 700;
+                    text-decoration: none;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+                #village-nav-container.mobile-next-read-active .top-row {
+                    opacity: 0;
+                    pointer-events: none;
+                    position: absolute;
+                    left: 0;
+                    right: 0;
+                }
+                #village-nav-container.mobile-next-read-active #mobile-next-read-slot {
+                    display: flex;
+                    opacity: 1;
+                    pointer-events: auto;
+                }
                 .category-pill.active, #comm-container.active { background: var(--primary) !important; color: white !important; }
                 .category-pill.active .category-icon-wrapper .category-icon path,
                 .category-pill.active .category-icon-wrapper svg.category-icon path,
@@ -1061,6 +1119,7 @@ function initNavigationScript() {
                     // Mobile/tablet updates
                     updateActiveIconColors();
                     pinMobilePillOrder();
+                    syncMobileNavLayout();
                     alignBottomRowWithActivePill();
                     // Update fade effects on resize (mobile and tablet)
                     const topRow = document.getElementById('main-top-row');
@@ -1072,6 +1131,7 @@ function initNavigationScript() {
                     updateCommunityOverlayVisibility();
                 } else {
                     // Desktop updates
+                    syncMobileNavLayout();
                     // Reset padding on desktop
                     document.querySelectorAll('.bottom-row-inner').forEach(row => {
                         row.style.paddingLeft = '';
@@ -2271,10 +2331,12 @@ function initNavigationScript() {
 
         if (!ENABLE_NEXT_READ || !isArticle) {
             removeBottomTrendingStoryBar();
+            clearMobileNextRead();
             return;
         }
         if (sessionStorage.getItem(NEXT_READ_DISMISSED_SESSION_KEY)) {
             removeBottomTrendingStoryBar();
+            clearMobileNextRead();
             return;
         }
 
@@ -2287,8 +2349,21 @@ function initNavigationScript() {
         const nextItem = await getNextReadRecommendation(currentPath);
         if (!nextItem) {
             removeBottomTrendingStoryBar();
+            clearMobileNextRead();
             return;
         }
+
+        // Mobile replaces the bottom next-read bar with a pill-row swap.
+        if (isMobileNavViewport()) {
+            removeBottomTrendingStoryBar();
+            mobileNextReadItem = nextItem;
+            renderMobileNextReadSlot(nextItem);
+            bindMobileNextReadScroll();
+            handleMobileNextReadScroll();
+            return;
+        }
+
+        clearMobileNextRead();
 
         if (existing && existing.classList.contains('next-read-stack-experiment')) {
             ensureNextReadStackAdSlot();
@@ -2940,6 +3015,157 @@ function initNavigationScript() {
         }
     }
 
+    let mobileChildRowsHome = null;
+    let mobileNextReadScrollBound = false;
+    let mobileNextReadLastScrollY = 0;
+    let mobileNextReadItem = null;
+
+    function getArticleBreadcrumb() {
+        return document.querySelector('ol.nav.nav-horizontal.nav-breadcrumb');
+    }
+
+    function restoreArticleBreadcrumb() {
+        const breadcrumb = getArticleBreadcrumb();
+        if (!breadcrumb) return;
+        breadcrumb.hidden = false;
+        breadcrumb.style.removeProperty('display');
+        document.documentElement.classList.remove('vm-nav-mobile-breadcrumb-replaced');
+    }
+
+    function restoreDesktopChildRows() {
+        const wrapper = document.querySelector('#village-nav-container .nav-content-wrapper');
+        const host = document.getElementById('village-nav-mobile-child-host');
+        if (wrapper && mobileChildRowsHome) {
+            mobileChildRowsHome.forEach(row => {
+                if (row && row.parentNode !== wrapper) wrapper.appendChild(row);
+            });
+        } else if (wrapper && host) {
+            host.querySelectorAll('.bottom-row').forEach(row => wrapper.appendChild(row));
+        }
+        if (host) host.remove();
+        restoreArticleBreadcrumb();
+        document.documentElement.classList.remove('vm-nav-mobile-child-divorced');
+    }
+
+    function relocateMobileChildRows() {
+        const container = document.getElementById('village-nav-container');
+        const wrapper = container ? container.querySelector('.nav-content-wrapper') : null;
+        if (!container || !wrapper) return;
+
+        if (!mobileChildRowsHome) {
+            mobileChildRowsHome = Array.from(wrapper.querySelectorAll('.bottom-row'));
+        }
+
+        let host = document.getElementById('village-nav-mobile-child-host');
+        if (!host) {
+            host = document.createElement('div');
+            host.id = 'village-nav-mobile-child-host';
+        }
+
+        const breadcrumb = getArticleBreadcrumb();
+        if (breadcrumb) {
+            breadcrumb.hidden = true;
+            breadcrumb.style.display = 'none';
+            document.documentElement.classList.add('vm-nav-mobile-breadcrumb-replaced');
+            if (breadcrumb.nextElementSibling !== host) {
+                breadcrumb.insertAdjacentElement('afterend', host);
+            }
+        } else if (container.nextElementSibling !== host) {
+            container.insertAdjacentElement('afterend', host);
+        }
+
+        mobileChildRowsHome.forEach(row => {
+            if (row && row.parentNode !== host) host.appendChild(row);
+        });
+        document.documentElement.classList.add('vm-nav-mobile-child-divorced');
+    }
+
+    function ensureMobileNextReadSlot() {
+        const wrapper = document.querySelector('#village-nav-container .nav-content-wrapper');
+        const topRow = document.getElementById('main-top-row');
+        if (!wrapper || !topRow) return null;
+        let slot = document.getElementById('mobile-next-read-slot');
+        if (!slot) {
+            slot = document.createElement('div');
+            slot.id = 'mobile-next-read-slot';
+            slot.setAttribute('aria-live', 'polite');
+            topRow.insertAdjacentElement('afterend', slot);
+        }
+        return slot;
+    }
+
+    function renderMobileNextReadSlot(nextItem) {
+        const slot = ensureMobileNextReadSlot();
+        if (!slot || !nextItem) return;
+        slot.innerHTML = '';
+        const label = document.createElement('span');
+        label.className = 'label';
+        label.textContent = 'NEXT READ';
+        const storyLink = document.createElement('a');
+        storyLink.className = 'story-link';
+        storyLink.href = nextItem.link;
+        storyLink.textContent = nextItem.title;
+        storyLink.addEventListener('click', () => {
+            triggerPostHogRecording('nav_next_read_click', { destination_url: nextItem.link, source: 'mobile_pill_slot' });
+        });
+        slot.appendChild(label);
+        slot.appendChild(storyLink);
+    }
+
+    function setMobileNextReadActive(active) {
+        const container = document.getElementById('village-nav-container');
+        if (!container) return;
+        const shouldShow = !!active && !!mobileNextReadItem && isMobileNavViewport();
+        container.classList.toggle('mobile-next-read-active', shouldShow);
+    }
+
+    function handleMobileNextReadScroll() {
+        if (!isMobileNavViewport() || !mobileNextReadItem) {
+            setMobileNextReadActive(false);
+            mobileNextReadLastScrollY = getCurrentScrollTop();
+            return;
+        }
+        const currentY = getCurrentScrollTop();
+        const delta = currentY - mobileNextReadLastScrollY;
+        mobileNextReadLastScrollY = currentY;
+        if (currentY <= 8) {
+            setMobileNextReadActive(false);
+            return;
+        }
+        if (delta > 4) setMobileNextReadActive(true);
+        else if (delta < -4) setMobileNextReadActive(false);
+    }
+
+    function bindMobileNextReadScroll() {
+        if (mobileNextReadScrollBound) return;
+        mobileNextReadScrollBound = true;
+        mobileNextReadLastScrollY = getCurrentScrollTop();
+        window.addEventListener('scroll', handleMobileNextReadScroll, { passive: true });
+    }
+
+    function clearMobileNextRead() {
+        mobileNextReadItem = null;
+        setMobileNextReadActive(false);
+        const slot = document.getElementById('mobile-next-read-slot');
+        if (slot) slot.innerHTML = '';
+    }
+
+    function syncMobileNavLayout() {
+        if (!isMobileNavViewport()) {
+            restoreDesktopChildRows();
+            clearMobileNextRead();
+            syncBodyContainerTopOffset();
+            return;
+        }
+        relocateMobileChildRows();
+        const activeBottomRow = document.querySelector('#village-nav-mobile-child-host .bottom-row.active .bottom-row-inner');
+        if (activeBottomRow) {
+            activeBottomRow.style.paddingLeft = '';
+            updateScrollFades(activeBottomRow);
+        }
+        syncBodyContainerTopOffset();
+    }
+
     function initNavLogic() {
         const currentPath = normalizePath(window.location.pathname);
         const topRow = document.getElementById('main-top-row'), commContainer = document.getElementById('comm-container');
@@ -2972,6 +3198,10 @@ function initNavigationScript() {
         }
 
         pinMobilePillOrder();
+        // Breadcrumbs can render after the nav script; retry the mobile swap once.
+        if (isMobileNavViewport()) {
+            setTimeout(syncMobileNavLayout, 300);
+        }
         
         // Update icon colors for active pills on mobile
         updateActiveIconColors();
@@ -2990,6 +3220,7 @@ function initNavigationScript() {
         }
         updateCommunityOverlayVisibility();
         syncBodyContainerTopOffset();
+        syncMobileNavLayout();
 
         // Parent Click Handlers
         document.querySelectorAll('.category-pill:not(#mega-menu-trigger):not(#search-trigger)').forEach(pill => {
