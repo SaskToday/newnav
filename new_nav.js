@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-23-mobile-compact-scroll-row';
+    window.navVersion = '2026-12-23-mobile-compact-pill-delay';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -386,7 +386,11 @@ function initNavigationScript() {
     let mobileNextReadScrollBound = false;
     let mobileNextReadLastScrollY = 0;
     let mobileNextReadItem = null;
-    const MOBILE_NEXT_READ_SHOW_SCROLL_PX = 800;
+    const MOBILE_COMPACT_SHOW_SCROLL_PX = 1200;
+    const MOBILE_NEXT_READ_SHOW_SCROLL_PX = 1800;
+    let mobileCompactScrollWanted = false;
+    let mobileNextReadScrollWanted = false;
+    let mobileCompactOffsetTimer = 0;
 
     function syncBodyContainerTopOffset() {
         const hasActiveBottomRow = !!document.querySelector('.bottom-row.active');
@@ -399,7 +403,7 @@ function initNavigationScript() {
             return;
         }
         // The in-flow child row is not sticky. The fixed header offset is the
-        // pill row, or the compact title/children row after scroll-down.
+        // pill row, or the compact parent pill and children after scroll-down.
         bodyContainer.style.setProperty('margin-top', `${header.offsetHeight}px`, 'important');
     }
 
@@ -513,28 +517,41 @@ function initNavigationScript() {
             @media (max-width: 991px) {
                 #home-trigger { display: none !important; }
                 .category-icon-wrapper { display: none !important; }
-                .top-row { padding-left: 10px; position: relative; transition: opacity 0.25s ease; }
+                .top-row {
+                    padding-left: 10px;
+                    position: relative;
+                    max-height: 52px;
+                    overflow-x: auto;
+                    overflow-y: hidden;
+                    opacity: 1;
+                    transform: translateY(0);
+                    transition: opacity 0.32s ease, transform 0.32s ease, max-height 0.36s ease, margin 0.36s ease, padding 0.36s ease;
+                }
                 #village-nav-mobile-child-host { width: 100%; background: var(--nav-bg); position: static; }
                 #village-nav-mobile-child-host .bottom-row { margin-top: 0 !important; }
                 #mobile-compact-scroll-row {
-                    display: none;
+                    display: flex;
                     align-items: center;
                     width: 100%;
-                    min-height: 36px;
-                    padding: 6px 0 8px 10px;
+                    max-height: 0;
+                    min-height: 0;
+                    padding: 0 0 0 10px;
                     box-sizing: border-box;
                     gap: 10px;
-                }
-                #mobile-compact-section-title {
-                    flex-shrink: 0;
-                    max-width: 46%;
-                    font-size: 15px;
-                    font-weight: 700;
-                    line-height: 1.2;
-                    color: #111827;
-                    white-space: nowrap;
+                    opacity: 0;
                     overflow: hidden;
-                    text-overflow: ellipsis;
+                    pointer-events: none;
+                    transform: translateY(8px);
+                    transition: opacity 0.32s ease, transform 0.32s ease, max-height 0.36s ease, padding 0.36s ease;
+                }
+                #mobile-compact-parent {
+                    flex-shrink: 0;
+                    display: flex;
+                    align-items: center;
+                }
+                #mobile-compact-parent .mobile-compact-parent-pill {
+                    flex-shrink: 0;
+                    pointer-events: auto;
                 }
                 #mobile-compact-children {
                     display: flex;
@@ -544,19 +561,25 @@ function initNavigationScript() {
                     overflow-x: auto;
                     -webkit-overflow-scrolling: touch;
                     scrollbar-width: none;
+                    opacity: 0;
+                    transform: translateX(12px);
+                    transition: opacity 0.34s ease 0.08s, transform 0.34s ease 0.08s;
                 }
                 #mobile-compact-children::-webkit-scrollbar { display: none; }
                 #mobile-compact-children > * + * { margin-left: 16px; }
                 #mobile-next-read-slot {
-                    display: none;
+                    display: flex;
                     align-items: center;
                     width: 100%;
-                    min-height: 36px;
-                    padding: 2px 0 8px 10px;
+                    max-height: 0;
+                    min-height: 0;
+                    padding: 0 0 0 10px;
                     box-sizing: border-box;
                     opacity: 0;
+                    overflow: hidden;
                     pointer-events: none;
-                    transition: opacity 0.25s ease;
+                    transform: translateY(6px);
+                    transition: opacity 0.34s ease, transform 0.34s ease, max-height 0.36s ease, padding 0.36s ease;
                 }
                 #mobile-next-read-slot .label {
                     flex-shrink: 0;
@@ -578,15 +601,39 @@ function initNavigationScript() {
                     text-overflow: ellipsis;
                 }
                 #village-nav-container.mobile-compact-scroll-active .top-row {
-                    display: none !important;
+                    opacity: 0;
+                    max-height: 0;
+                    margin-bottom: 0;
+                    padding-top: 0;
+                    padding-bottom: 0;
+                    pointer-events: none;
+                    transform: translateY(-8px);
                 }
                 #village-nav-container.mobile-compact-scroll-active #mobile-compact-scroll-row {
-                    display: flex;
+                    max-height: 52px;
+                    padding: 6px 0 8px 10px;
+                    opacity: 1;
+                    overflow: visible;
+                    pointer-events: auto;
+                    transform: translateY(0);
+                }
+                #village-nav-container.mobile-compact-scroll-active #mobile-compact-children {
+                    opacity: 1;
+                    transform: translateX(0);
                 }
                 #village-nav-container.mobile-next-read-active #mobile-next-read-slot {
-                    display: flex;
+                    max-height: 48px;
+                    padding: 2px 0 8px 10px;
                     opacity: 1;
+                    overflow: hidden;
                     pointer-events: auto;
+                    transform: translateY(0);
+                }
+                @media (prefers-reduced-motion: reduce) {
+                    .top-row,
+                    #mobile-compact-scroll-row,
+                    #mobile-compact-children,
+                    #mobile-next-read-slot { transition: none; }
                 }
                 .category-pill.active, #comm-container.active { background: var(--primary) !important; color: white !important; }
                 .category-pill.active .category-icon-wrapper .category-icon path,
@@ -2395,16 +2442,19 @@ function initNavigationScript() {
         }
 
         // Mobile keeps the bottom next-read bar off. The compact scroll row
-        // shows the recommendation on the row below the section title.
+        // shows the recommendation on the row below the current parent pill.
         if (isMobileNavViewport()) {
             removeBottomTrendingStoryBar();
             mobileNextReadItem = nextItem;
             renderMobileNextReadSlot(nextItem);
             bindMobileNextReadScroll();
-            const container = document.getElementById('village-nav-container');
-            if (container && container.classList.contains('mobile-compact-scroll-active')) {
-                setMobileNextReadActive(true);
-                syncBodyContainerTopOffset();
+            if (mobileNextReadScrollWanted || getCurrentScrollTop() >= MOBILE_NEXT_READ_SHOW_SCROLL_PX) {
+                const container = document.getElementById('village-nav-container');
+                if (container && (container.classList.contains('mobile-compact-scroll-active') || mobileCompactScrollWanted)) {
+                    mobileNextReadScrollWanted = getCurrentScrollTop() >= MOBILE_NEXT_READ_SHOW_SCROLL_PX;
+                    setMobileNextReadActive(mobileNextReadScrollWanted);
+                    scheduleMobileCompactOffsetSync();
+                }
             }
             return;
         }
@@ -3049,15 +3099,20 @@ function initNavigationScript() {
         const commContainer = document.getElementById('comm-container');
         if (!topRow || !commContainer) return;
 
-        // Keep Communities pinned first.
-        if (topRow.firstElementChild !== commContainer) {
-            topRow.prepend(commContainer);
+        // Keep the current parent pinned first. Communities stays next unless it is the current parent.
+        const activePill = topRow.querySelector('.category-pill.active:not(#home-trigger), #comm-container.active');
+        if (activePill) {
+            if (topRow.firstElementChild !== activePill) {
+                topRow.prepend(activePill);
+            }
+            if (activePill !== commContainer && activePill.nextElementSibling !== commContainer) {
+                activePill.insertAdjacentElement('afterend', commContainer);
+            }
+            return;
         }
 
-        // Keep active parent pill pinned second (if it is not Communities itself).
-        const activePill = topRow.querySelector('.category-pill.active, #comm-container.active');
-        if (activePill && activePill !== commContainer && commContainer.nextElementSibling !== activePill) {
-            commContainer.insertAdjacentElement('afterend', activePill);
+        if (topRow.firstElementChild !== commContainer) {
+            topRow.prepend(commContainer);
         }
     }
 
@@ -3186,12 +3241,12 @@ function initNavigationScript() {
         if (!row) {
             row = document.createElement('div');
             row.id = 'mobile-compact-scroll-row';
-            const title = document.createElement('div');
-            title.id = 'mobile-compact-section-title';
+            const parent = document.createElement('div');
+            parent.id = 'mobile-compact-parent';
             const children = document.createElement('div');
             children.id = 'mobile-compact-children';
             children.className = 'hide-scrollbar';
-            row.appendChild(title);
+            row.appendChild(parent);
             row.appendChild(children);
         }
         if (row.previousElementSibling !== topRow) {
@@ -3205,6 +3260,12 @@ function initNavigationScript() {
         if (!row || row.dataset.childClickBound === '1') return;
         row.dataset.childClickBound = '1';
         row.addEventListener('click', (e) => {
+            const parentPill = e.target && e.target.closest ? e.target.closest('#mobile-compact-parent .mobile-compact-parent-pill') : null;
+            if (parentPill) {
+                const originalParent = document.querySelector('#main-top-row .category-pill.active, #main-top-row #comm-container.active');
+                if (originalParent) originalParent.click();
+                return;
+            }
             const childLink = e.target && e.target.closest ? e.target.closest('#mobile-compact-children .text-link') : null;
             if (!childLink) return;
             triggerPostHogRecording('nav_child_link_click', {
@@ -3214,30 +3275,27 @@ function initNavigationScript() {
         });
     }
 
-    function getMobileCompactSectionTitle() {
-        const commContainer = document.getElementById('comm-container');
-        const communityLabel = document.getElementById('community-label');
-        if (commContainer && commContainer.classList.contains('active') && communityLabel) {
-            const communityText = communityLabel.textContent ? communityLabel.textContent.trim() : '';
-            if (communityText) return communityText;
-        }
-        const activePill = document.querySelector('#main-top-row .category-pill.active');
-        if (!activePill) return '';
-        const label = activePill.querySelector('span:last-of-type');
-        const text = (label && label.textContent) ? label.textContent.trim() : (activePill.textContent || '').trim();
-        return text;
+    function getMobileCompactParentPill() {
+        return document.querySelector('#main-top-row .category-pill.active:not(#home-trigger), #main-top-row #comm-container.active');
     }
 
     function renderMobileCompactScrollRow() {
         const row = ensureMobileCompactScrollRow();
         if (!row) return;
-        const title = document.getElementById('mobile-compact-section-title');
+        const parentHost = document.getElementById('mobile-compact-parent');
         const children = document.getElementById('mobile-compact-children');
-        if (!title || !children) return;
+        if (!parentHost || !children) return;
 
-        const sectionTitle = getMobileCompactSectionTitle();
-        title.textContent = sectionTitle;
-        title.hidden = !sectionTitle;
+        parentHost.innerHTML = '';
+        const activeParent = getMobileCompactParentPill();
+        if (activeParent) {
+            const parentPill = activeParent.cloneNode(true);
+            parentPill.removeAttribute('id');
+            parentPill.querySelectorAll('[id]').forEach(node => node.removeAttribute('id'));
+            parentPill.classList.add('category-pill', 'active', 'mobile-compact-parent-pill');
+            parentHost.appendChild(parentPill);
+        }
+        parentHost.hidden = !parentHost.childElementCount;
 
         children.innerHTML = '';
         document.querySelectorAll('.bottom-row.active .text-link').forEach(link => {
@@ -3272,21 +3330,33 @@ function initNavigationScript() {
     }
 
     function canShowMobileCompactScrollRow() {
-        return !!(getMobileCompactSectionTitle() || document.querySelector('.bottom-row.active .text-link'));
+        return !!(getMobileCompactParentPill() || document.querySelector('.bottom-row.active .text-link'));
+    }
+
+    function scheduleMobileCompactOffsetSync() {
+        syncBodyContainerTopOffset();
+        if (mobileCompactOffsetTimer) window.clearTimeout(mobileCompactOffsetTimer);
+        mobileCompactOffsetTimer = window.setTimeout(() => {
+            mobileCompactOffsetTimer = 0;
+            syncBodyContainerTopOffset();
+        }, 380);
     }
 
     function setMobileCompactScrollActive(active) {
         const container = document.getElementById('village-nav-container');
         if (!container) return;
-        const shouldShow = !!active && isMobileNavViewport() && canShowMobileCompactScrollRow();
+        mobileCompactScrollWanted = !!active && isMobileNavViewport();
+        const shouldShow = mobileCompactScrollWanted && canShowMobileCompactScrollRow();
         if (shouldShow) renderMobileCompactScrollRow();
         container.classList.toggle('mobile-compact-scroll-active', shouldShow);
-        setMobileNextReadActive(!!active);
-        syncBodyContainerTopOffset();
+        setMobileNextReadActive(mobileNextReadScrollWanted);
+        scheduleMobileCompactOffsetSync();
     }
 
     function handleMobileNextReadScroll() {
         if (!isMobileNavViewport()) {
+            mobileCompactScrollWanted = false;
+            mobileNextReadScrollWanted = false;
             setMobileCompactScrollActive(false);
             mobileNextReadLastScrollY = getCurrentScrollTop();
             return;
@@ -3294,12 +3364,22 @@ function initNavigationScript() {
         const currentY = getCurrentScrollTop();
         const delta = currentY - mobileNextReadLastScrollY;
         mobileNextReadLastScrollY = currentY;
-        if (currentY < MOBILE_NEXT_READ_SHOW_SCROLL_PX) {
+        if (currentY < MOBILE_COMPACT_SHOW_SCROLL_PX) {
+            mobileCompactScrollWanted = false;
+            mobileNextReadScrollWanted = false;
             setMobileCompactScrollActive(false);
             return;
         }
-        if (delta > 4) setMobileCompactScrollActive(true);
-        else if (delta < -4) setMobileCompactScrollActive(false);
+        if (delta > 4) {
+            mobileCompactScrollWanted = true;
+            if (currentY >= MOBILE_NEXT_READ_SHOW_SCROLL_PX) mobileNextReadScrollWanted = true;
+        } else if (delta < -4) {
+            mobileCompactScrollWanted = false;
+            mobileNextReadScrollWanted = false;
+        } else if (currentY < MOBILE_NEXT_READ_SHOW_SCROLL_PX) {
+            mobileNextReadScrollWanted = false;
+        }
+        setMobileCompactScrollActive(mobileCompactScrollWanted);
     }
 
     function bindMobileNextReadScroll() {
