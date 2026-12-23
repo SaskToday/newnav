@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-23-mobile-pills-click-fix';
+    window.navVersion = '2026-12-23-mobile-child-row-scroll';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -386,16 +386,7 @@ function initNavigationScript() {
     let mobileNextReadScrollBound = false;
     let mobileNextReadLastScrollY = 0;
     let mobileNextReadItem = null;
-    let mobileBreadcrumbObserver = null;
-
-    function hideMobileArticleBreadcrumbEarly() {
-        if (!isMobileNavViewport()) return;
-        if (document.getElementById('vm-nav-mobile-breadcrumb-hide')) return;
-        const style = document.createElement('style');
-        style.id = 'vm-nav-mobile-breadcrumb-hide';
-        style.textContent = '@media (max-width: 991px) { ol.nav.nav-horizontal.nav-breadcrumb { display: none !important; } }';
-        (document.head || document.documentElement).appendChild(style);
-    }
+    const MOBILE_NEXT_READ_SHOW_SCROLL_PX = 800;
 
     function syncBodyContainerTopOffset() {
         const hasActiveBottomRow = !!document.querySelector('.bottom-row.active');
@@ -407,7 +398,7 @@ function initNavigationScript() {
             bodyContainer.style.removeProperty('margin-top');
             return;
         }
-        // Child row is divorced from the mobile header, so offset to the header that remains.
+        // The child row is not sticky, so the fixed header offset is the pill row only.
         bodyContainer.style.setProperty('margin-top', `${header.offsetHeight}px`, 'important');
     }
 
@@ -417,6 +408,7 @@ function initNavigationScript() {
         bodyOffsetStyle.id = bodyOffsetStyleId;
         bodyOffsetStyle.textContent = `
             html.vm-nav-has-secondary-row #body-container { margin-top: 148px !important; transition: none !important; }
+            @media (max-width: 991px) { html.vm-nav-has-secondary-row #body-container { margin-top: 104px !important; } }
             @media (min-width: 992px) { html.vm-nav-has-secondary-row #body-container { margin-top: 156px !important; } }
         `;
         document.head.appendChild(bodyOffsetStyle);
@@ -519,7 +511,7 @@ function initNavigationScript() {
                 #home-trigger { display: none !important; }
                 .category-icon-wrapper { display: none !important; }
                 .top-row { padding-left: 10px; position: relative; transition: opacity 0.25s ease; }
-                #village-nav-mobile-child-host { width: 100%; background: var(--nav-bg); }
+                #village-nav-mobile-child-host { width: 100%; background: var(--nav-bg); position: static; }
                 #village-nav-mobile-child-host .bottom-row { margin-top: 0 !important; }
                 #mobile-next-read-slot {
                     display: none;
@@ -885,8 +877,6 @@ function initNavigationScript() {
             <div class="bottom-row" id="category-default"><div class="bottom-row-inner hide-scrollbar">${routes.communityLinks.communities.filter(link => link.text !== 'All Communities').map(link => { const newPill = link.isNew ? ' <span class="nav-new-pill">new</span>' : ''; return link.external ? `<a href="${link.url}" target="_blank" rel="noopener" class="text-link">${link.text}${newPill} ${extIcon}</a>` : `<a href="${link.url}" class="text-link">${link.text}${newPill}</a>`; }).join('')}</div></div>
         </div>
     </div>`;
-
-    hideMobileArticleBreadcrumbEarly();
 
     console.log('[NAV DEBUG] Starting nav insertion process');
     
@@ -3060,37 +3050,76 @@ function initNavigationScript() {
         document.documentElement.classList.remove('vm-nav-mobile-child-divorced');
     }
 
+    function headerStaysOnScreen(header) {
+        if (!header) return false;
+        const position = getComputedStyle(header).position;
+        return position === 'fixed' || position === 'sticky';
+    }
+
+    function bindMobileChildHostClicks(host) {
+        if (!host || host.dataset.childClickBound === '1') return;
+        host.dataset.childClickBound = '1';
+        host.addEventListener('click', (e) => {
+            const childLink = e.target && e.target.closest ? e.target.closest('.bottom-row .text-link') : null;
+            if (!childLink) return;
+            triggerPostHogRecording('nav_child_link_click', {
+                href: childLink.href || '',
+                link_text: (childLink.textContent && childLink.textContent.trim) ? childLink.textContent.trim() : ''
+            });
+        });
+    }
+
     function relocateMobileChildRows() {
         const container = document.getElementById('village-nav-container');
         const wrapper = container ? container.querySelector('.nav-content-wrapper') : null;
+        const header = document.querySelector('header');
         if (!container || !wrapper) return;
+
+        restoreArticleBreadcrumb();
+        const hideStyle = document.getElementById('vm-nav-mobile-breadcrumb-hide');
+        if (hideStyle) hideStyle.remove();
 
         if (!mobileChildRowsHome) {
             mobileChildRowsHome = Array.from(wrapper.querySelectorAll('.bottom-row'));
-        }
-
-        let host = document.getElementById('village-nav-mobile-child-host');
-        if (!host) {
-            host = document.createElement('div');
-            host.id = 'village-nav-mobile-child-host';
-        }
-
-        const breadcrumb = getArticleBreadcrumb();
-        if (breadcrumb) {
-            breadcrumb.hidden = true;
-            breadcrumb.style.display = 'none';
-            document.documentElement.classList.add('vm-nav-mobile-breadcrumb-replaced');
-            if (breadcrumb.nextElementSibling !== host) {
-                breadcrumb.insertAdjacentElement('afterend', host);
+            if (!mobileChildRowsHome.length) {
+                mobileChildRowsHome = Array.from(document.querySelectorAll('#village-nav-mobile-child-host .bottom-row'));
             }
-        } else if (container.nextElementSibling !== host) {
-            container.insertAdjacentElement('afterend', host);
+        }
+
+        // Keep the child row under the pills. If the header stays on screen, park the
+        // row in normal document flow so it scrolls away and is only visible at the top.
+        if (headerStaysOnScreen(header)) {
+            let host = document.getElementById('village-nav-mobile-child-host');
+            if (!host) {
+                host = document.createElement('div');
+                host.id = 'village-nav-mobile-child-host';
+            }
+            bindMobileChildHostClicks(host);
+            const bodyContainer = document.getElementById('body-container');
+            if (bodyContainer) {
+                if (bodyContainer.firstElementChild !== host) {
+                    bodyContainer.insertAdjacentElement('afterbegin', host);
+                }
+                host.style.removeProperty('margin-top');
+            } else if (header && header.nextElementSibling !== host) {
+                header.insertAdjacentElement('afterend', host);
+                if (getComputedStyle(header).position === 'fixed') {
+                    host.style.marginTop = `${header.offsetHeight}px`;
+                }
+            }
+            mobileChildRowsHome.forEach(row => {
+                if (row && row.parentNode !== host) host.appendChild(row);
+            });
+            document.documentElement.classList.add('vm-nav-mobile-child-divorced');
+            return;
         }
 
         mobileChildRowsHome.forEach(row => {
-            if (row && row.parentNode !== host) host.appendChild(row);
+            if (row && row.parentNode !== wrapper) wrapper.appendChild(row);
         });
-        document.documentElement.classList.add('vm-nav-mobile-child-divorced');
+        const host = document.getElementById('village-nav-mobile-child-host');
+        if (host) host.remove();
+        document.documentElement.classList.remove('vm-nav-mobile-child-divorced');
     }
 
     function ensureMobileNextReadSlot() {
@@ -3141,7 +3170,7 @@ function initNavigationScript() {
         const currentY = getCurrentScrollTop();
         const delta = currentY - mobileNextReadLastScrollY;
         mobileNextReadLastScrollY = currentY;
-        if (currentY <= 8) {
+        if (currentY < MOBILE_NEXT_READ_SHOW_SCROLL_PX) {
             setMobileNextReadActive(false);
             return;
         }
@@ -3171,7 +3200,7 @@ function initNavigationScript() {
             return;
         }
         relocateMobileChildRows();
-        const activeBottomRow = document.querySelector('#village-nav-mobile-child-host .bottom-row.active .bottom-row-inner');
+        const activeBottomRow = document.querySelector('.bottom-row.active .bottom-row-inner');
         if (activeBottomRow) {
             activeBottomRow.style.paddingLeft = '';
             updateScrollFades(activeBottomRow);
@@ -3211,15 +3240,8 @@ function initNavigationScript() {
         }
 
         pinMobilePillOrder();
-        // Breadcrumbs can render after the nav script. Swap as soon as one appears.
         if (isMobileNavViewport()) {
             syncMobileNavLayout();
-            if (!mobileBreadcrumbObserver && document.body) {
-                mobileBreadcrumbObserver = new MutationObserver(() => {
-                    if (isMobileNavViewport() && getArticleBreadcrumb()) syncMobileNavLayout();
-                });
-                mobileBreadcrumbObserver.observe(document.body, { childList: true, subtree: true });
-            }
         }
         
         // Update icon colors for active pills on mobile
