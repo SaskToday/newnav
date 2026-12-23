@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-23-mobile-pills-next-read';
+    window.navVersion = '2026-12-23-mobile-pills-click-fix';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -378,6 +378,23 @@ function initNavigationScript() {
 
     function isMobileNavViewport() {
         return window.innerWidth <= 991;
+    }
+
+    // Declared before nav insertion. initializeNav() runs while this script is
+    // still evaluating, so these cannot stay below that call.
+    let mobileChildRowsHome = null;
+    let mobileNextReadScrollBound = false;
+    let mobileNextReadLastScrollY = 0;
+    let mobileNextReadItem = null;
+    let mobileBreadcrumbObserver = null;
+
+    function hideMobileArticleBreadcrumbEarly() {
+        if (!isMobileNavViewport()) return;
+        if (document.getElementById('vm-nav-mobile-breadcrumb-hide')) return;
+        const style = document.createElement('style');
+        style.id = 'vm-nav-mobile-breadcrumb-hide';
+        style.textContent = '@media (max-width: 991px) { ol.nav.nav-horizontal.nav-breadcrumb { display: none !important; } }';
+        (document.head || document.documentElement).appendChild(style);
     }
 
     function syncBodyContainerTopOffset() {
@@ -869,6 +886,8 @@ function initNavigationScript() {
         </div>
     </div>`;
 
+    hideMobileArticleBreadcrumbEarly();
+
     console.log('[NAV DEBUG] Starting nav insertion process');
     
     // Check if nav already exists (prevent duplicates on page navigation)
@@ -923,8 +942,7 @@ function initNavigationScript() {
             }
         }, 100);
     } else {
-        console.log('[NAV DEBUG] Header found immediately, inserting nav');
-        insertNav();
+        console.log('[NAV DEBUG] Header found immediately; nav insertion waits until setup finishes');
     }
     
     function insertNav() {
@@ -3015,11 +3033,6 @@ function initNavigationScript() {
         }
     }
 
-    let mobileChildRowsHome = null;
-    let mobileNextReadScrollBound = false;
-    let mobileNextReadLastScrollY = 0;
-    let mobileNextReadItem = null;
-
     function getArticleBreadcrumb() {
         return document.querySelector('ol.nav.nav-horizontal.nav-breadcrumb');
     }
@@ -3198,9 +3211,15 @@ function initNavigationScript() {
         }
 
         pinMobilePillOrder();
-        // Breadcrumbs can render after the nav script; retry the mobile swap once.
+        // Breadcrumbs can render after the nav script. Swap as soon as one appears.
         if (isMobileNavViewport()) {
-            setTimeout(syncMobileNavLayout, 300);
+            syncMobileNavLayout();
+            if (!mobileBreadcrumbObserver && document.body) {
+                mobileBreadcrumbObserver = new MutationObserver(() => {
+                    if (isMobileNavViewport() && getArticleBreadcrumb()) syncMobileNavLayout();
+                });
+                mobileBreadcrumbObserver.observe(document.body, { childList: true, subtree: true });
+            }
         }
         
         // Update icon colors for active pills on mobile
@@ -4213,6 +4232,13 @@ function initNavigationScript() {
                 });
             }
         });
+    }
+
+    // Run after every let/const in this function is initialized. Starting earlier
+    // throws and skips the pill click handlers.
+    if (targetHeader) {
+        console.log('[NAV DEBUG] Header found immediately, inserting nav');
+        insertNav();
     }
 }
 
