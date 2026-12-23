@@ -1,0 +1,44 @@
+<!--
+    NAVIGATION SCRIPT LOADER - STAGING ENVIRONMENT (PRODUCTION CLONE)
+    Use this on the staging site to test the production nav build.
+
+    Pins new_nav.js to commit b633088 on branch staging-prod-clone.
+    Does not set Next Read stack/swipe flags, so behavior matches production.
+
+    Leave nav_script_loader_STAGING.html on the staging branch unchanged
+    when testing the Next Read stack variant.
+-->
+<link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
+<link rel="dns-prefetch" href="https://sasktoday.github.io">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preconnect" href="https://sasktoday.github.io" crossorigin>
+
+<script>
+try {
+    const COMMIT_HASH = 'b633088';
+    const SRI_HASH = '';
+    const cacheBuster = '?v=' + Date.now();
+
+    const script = document.createElement('script');
+    const scriptUrl = 'https://cdn.jsdelivr.net/gh/sasktoday/newnav@' + COMMIT_HASH + '/new_nav.js' + cacheBuster;
+    script.src = scriptUrl;
+    if (SRI_HASH) {
+        script.integrity = SRI_HASH;
+        script.crossOrigin = 'anonymous';
+    }
+    script.defer = true;
+
+    script.onerror = function() {
+        const fallbackScript = document.createElement('script');
+        fallbackScript.src = 'https://sasktoday.github.io/newnav/new_nav.js' + cacheBuster;
+        if (SRI_HASH) {
+            fallbackScript.integrity = SRI_HASH;
+            fallbackScript.crossOrigin = 'anonymous';
+        }
+        fallbackScript.defer = true;
+        document.head.appendChild(fallbackScript);
+    };
+
+    document.head.appendChild(script);
+} catch (error) {}
+</script>
