@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-24-mobile-single-next-read-home-icon';
+    window.navVersion = '2026-12-24-mobile-article-pills';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -735,6 +735,7 @@ function initNavigationScript() {
                     cursor: pointer;
                 }
                 #mobile-context-nav .context-pill svg { width: 14px; height: 14px; flex: 0 0 auto; }
+                #mobile-context-nav .context-pill.icon-only { padding: 6px 8px; }
                 #village-nav-container.mobile-category-context #mobile-context-nav {
                     gap: 12px;
                     padding: 8px 10px;
@@ -3750,6 +3751,7 @@ function initNavigationScript() {
         if (kind === 'copy') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l1.41-1.41a5 5 0 0 0-7.07-7.07L10 5.93"/><path d="M14 11a5 5 0 0 0-7.07 0L5.5 12.43a5 5 0 0 0 7.07 7.07L14 18.07"/></svg>';
         if (kind === 'mail') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
         if (kind === 'back') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
+        if (kind === 'comment') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H7l-4 3V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>';
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>';
     }
 
@@ -3761,6 +3763,11 @@ function initNavigationScript() {
             if (link && link.href) return link.href;
         }
         return base + '/newsletters';
+    }
+
+    function getContextNewsletterLabel() {
+        const name = getCategoryParentLabel();
+        return name ? name + ' Newsletter' : 'Newsletter';
     }
 
     function getContextCategoryTarget() {
@@ -3843,10 +3850,10 @@ function initNavigationScript() {
         if (kind === 'article') {
             const copy = document.createElement('button');
             copy.type = 'button';
-            copy.className = 'context-pill';
-            copy.innerHTML = contextPillIcon('copy') + '<span>Copy link</span>';
+            copy.className = 'context-pill icon-only';
+            copy.setAttribute('aria-label', 'Copy link');
+            copy.innerHTML = contextPillIcon('copy');
             copy.addEventListener('click', async () => {
-                const label = copy.querySelector('span');
                 try {
                     if (navigator.clipboard && navigator.clipboard.writeText) {
                         await navigator.clipboard.writeText(window.location.href);
@@ -3858,16 +3865,21 @@ function initNavigationScript() {
                         document.execCommand('copy');
                         input.remove();
                     }
-                    if (label) label.textContent = 'Copied';
-                    window.setTimeout(() => { if (label) label.textContent = 'Copy link'; }, 1600);
+                    copy.setAttribute('aria-label', 'Copied');
+                    window.setTimeout(() => { copy.setAttribute('aria-label', 'Copy link'); }, 1600);
                 } catch (_) {
-                    if (label) label.textContent = 'Copy link';
+                    copy.setAttribute('aria-label', 'Copy link');
                 }
             });
             const newsletter = document.createElement('a');
             newsletter.className = 'context-pill';
             newsletter.href = getContextNewsletterUrl();
-            newsletter.innerHTML = contextPillIcon('mail') + '<span>Newsletter</span>';
+            newsletter.innerHTML = contextPillIcon('mail') + '<span>' + getContextNewsletterLabel() + '</span>';
+            const comment = document.createElement('button');
+            comment.type = 'button';
+            comment.className = 'context-pill icon-only';
+            comment.setAttribute('aria-label', 'Comments');
+            comment.innerHTML = contextPillIcon('comment');
             const target = getContextCategoryTarget();
             const more = document.createElement('a');
             more.className = 'context-more';
@@ -3882,6 +3894,7 @@ function initNavigationScript() {
             row.appendChild(pipe);
             row.appendChild(copy);
             row.appendChild(newsletter);
+            row.appendChild(comment);
             syncMobileNavSwapHeight();
             return;
         }
