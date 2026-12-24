@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-24-mobile-next-read-fade';
+    window.navVersion = '2026-12-24-mobile-single-next-read-home-icon';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -387,7 +387,6 @@ function initNavigationScript() {
     let mobileNextReadLastScrollY = 0;
     let mobileNextReadItem = null;
     let mobileNextReadItems = [];
-    let mobileNextReadExpanded = false;
     const MOBILE_COMPACT_SHOW_SCROLL_PX = 1200;
     const MOBILE_NEXT_READ_SHOW_SCROLL_PX = 1800;
     let mobileCompactScrollWanted = false;
@@ -693,6 +692,10 @@ function initNavigationScript() {
                     width: 22px;
                     height: 22px;
                 }
+                #village-nav-container.mobile-show-parents #home-trigger .category-icon,
+                #village-nav-container.mobile-show-parents #home-trigger .category-icon path {
+                    fill: #111827;
+                }
                 #village-nav-container.mobile-show-parents #home-trigger > span:not(.category-icon-wrapper) {
                     display: none;
                 }
@@ -809,17 +812,6 @@ function initNavigationScript() {
                     text-transform: uppercase;
                     color: #830d16;
                 }
-                #mobile-next-read-slot .next-read-list {
-                    max-height: 46px;
-                    overflow: hidden;
-                    -webkit-mask-image: linear-gradient(#000 58%, transparent);
-                    mask-image: linear-gradient(#000 58%, transparent);
-                }
-                #mobile-next-read-slot.expanded .next-read-list {
-                    max-height: 132px;
-                    -webkit-mask-image: none;
-                    mask-image: none;
-                }
                 #mobile-next-read-slot .story-link {
                     display: block;
                     color: #111827;
@@ -830,26 +822,7 @@ function initNavigationScript() {
                     white-space: nowrap;
                     overflow: hidden;
                     text-overflow: ellipsis;
-                    padding: 3px 0;
                 }
-                #mobile-next-read-slot .next-read-toggle {
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    width: 100%;
-                    margin-top: 2px;
-                    border: 0;
-                    background: transparent;
-                    color: #6b7280;
-                    padding: 2px 0 0;
-                    cursor: pointer;
-                }
-                #mobile-next-read-slot .next-read-toggle svg {
-                    width: 18px;
-                    height: 18px;
-                    transition: transform 0.32s ease;
-                }
-                #mobile-next-read-slot.expanded .next-read-toggle svg { transform: rotate(180deg); }
                 #village-nav-container.mobile-next-read-active #mobile-context-nav {
                     opacity: 0;
                     pointer-events: none;
@@ -861,8 +834,7 @@ function initNavigationScript() {
                 @media (prefers-reduced-motion: reduce) {
                     #mobile-nav-swap,
                     #mobile-context-nav,
-                    #mobile-next-read-slot,
-                    #mobile-next-read-slot .next-read-toggle svg { transition: none; }
+                    #mobile-next-read-slot { transition: none; }
                 }
                 .desktop-down-arrow { display: none !important; }
                 .bottom-row { height: auto !important; }
@@ -2668,9 +2640,8 @@ function initNavigationScript() {
         // stayed visible, the pill row transitions into the recommendation.
         if (isMobileNavViewport()) {
             removeBottomTrendingStoryBar();
-            const mobileItems = (nextReadRecommendationItems || []).filter(item => item && item.link && item.title).slice(0, 3);
             mobileNextReadItem = nextItem;
-            renderMobileNextReadSlot(mobileItems.length ? mobileItems : [nextItem]);
+            renderMobileNextReadSlot(nextItem);
             bindMobileNextReadScroll();
             if (mobileNextReadScrollWanted && getCurrentScrollTop() >= MOBILE_COMPACT_SHOW_SCROLL_PX) {
                 setMobileNextReadActive(true);
@@ -3297,7 +3268,7 @@ function initNavigationScript() {
         if (window.innerWidth > 990) return; // Only run on mobile
         
         // Update active pills to white
-        document.querySelectorAll('.category-pill.active .category-icon path, #comm-container.active .category-icon path').forEach(path => {
+        document.querySelectorAll('.category-pill.active:not(#home-trigger) .category-icon path, #comm-container.active .category-icon path').forEach(path => {
             const currentFill = path.getAttribute('fill');
             if (currentFill !== 'white') {
                 path.setAttribute('fill', 'white');
@@ -3305,7 +3276,7 @@ function initNavigationScript() {
         });
         
         // Restore solid fill for pills that were just deactivated (fill is white but pill is not active)
-        document.querySelectorAll('.category-pill:not(.active) .category-icon path, #comm-container:not(.active) .category-icon path').forEach(path => {
+        document.querySelectorAll('.category-pill:not(.active) .category-icon path, #comm-container:not(.active) .category-icon path, #home-trigger .category-icon path').forEach(path => {
             if (path.getAttribute('fill') === 'white') {
                 const dataFill = path.getAttribute('data-fill');
                 if (dataFill) path.setAttribute('fill', dataFill);
@@ -3646,70 +3617,33 @@ function initNavigationScript() {
         closeMobileParentSwitcher();
     }
 
-    function setMobileNextReadExpanded(expanded) {
-        mobileNextReadExpanded = !!expanded && mobileNextReadItems.length > 1;
-        const slot = document.getElementById('mobile-next-read-slot');
-        if (!slot) return;
-        slot.classList.toggle('expanded', mobileNextReadExpanded);
-        const toggle = slot.querySelector('.next-read-toggle');
-        if (toggle) {
-            toggle.setAttribute('aria-expanded', mobileNextReadExpanded ? 'true' : 'false');
-            toggle.setAttribute('aria-label', mobileNextReadExpanded ? 'Collapse next reads' : 'Show all next reads');
-        }
-        syncMobileNavSwapHeight();
-        scheduleMobileCompactOffsetSync(true);
-    }
-
-    function renderMobileNextReadSlot(items) {
+    function renderMobileNextReadSlot(nextItem) {
         const slot = ensureMobileNextReadSlot();
-        const list = Array.isArray(items) ? items.filter(item => item && item.link && item.title).slice(0, 3) : [];
-        if (!slot || !list.length) return;
-        mobileNextReadItems = list;
-        mobileNextReadItem = list[0];
-        mobileNextReadExpanded = false;
-        slot.classList.remove('expanded');
+        if (!slot || !nextItem || !nextItem.link || !nextItem.title) return;
+        mobileNextReadItem = nextItem;
+        mobileNextReadItems = [nextItem];
         slot.innerHTML = '';
         const label = document.createElement('span');
         label.className = 'label';
         label.textContent = 'NEXT READ';
-        const listEl = document.createElement('div');
-        listEl.className = 'next-read-list';
-        list.forEach(item => {
-            const storyLink = document.createElement('a');
-            storyLink.className = 'story-link';
-            storyLink.href = item.link;
-            storyLink.textContent = item.title;
-            storyLink.addEventListener('click', () => {
-                triggerPostHogRecording('nav_next_read_click', { destination_url: item.link, source: 'mobile_pill_slot' });
-            });
-            listEl.appendChild(storyLink);
+        const storyLink = document.createElement('a');
+        storyLink.className = 'story-link';
+        storyLink.href = nextItem.link;
+        storyLink.textContent = nextItem.title;
+        storyLink.addEventListener('click', () => {
+            triggerPostHogRecording('nav_next_read_click', { destination_url: nextItem.link, source: 'mobile_pill_slot' });
         });
         slot.appendChild(label);
-        slot.appendChild(listEl);
-        if (list.length > 1) {
-            const toggle = document.createElement('button');
-            toggle.type = 'button';
-            toggle.className = 'next-read-toggle';
-            toggle.setAttribute('aria-expanded', 'false');
-            toggle.setAttribute('aria-label', 'Show all next reads');
-            toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
-            toggle.addEventListener('click', (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                setMobileNextReadExpanded(!mobileNextReadExpanded);
-            });
-            slot.appendChild(toggle);
-        }
+        slot.appendChild(storyLink);
         syncMobileNavSwapHeight();
     }
 
     function setMobileNextReadActive(active) {
         const container = document.getElementById('village-nav-container');
         if (!container) return;
-        const shouldShow = !!active && mobileNextReadItems.length > 0 && isMobileNavViewport();
+        const shouldShow = !!active && !!mobileNextReadItem && isMobileNavViewport();
         const changed = container.classList.contains('mobile-next-read-active') !== shouldShow;
         container.classList.toggle('mobile-next-read-active', shouldShow);
-        if (!shouldShow && mobileNextReadExpanded) setMobileNextReadExpanded(false);
         if (changed) {
             syncMobileNavSwapHeight();
             scheduleMobileCompactOffsetSync(true);
@@ -3783,13 +3717,9 @@ function initNavigationScript() {
     function clearMobileNextRead() {
         mobileNextReadItem = null;
         mobileNextReadItems = [];
-        mobileNextReadExpanded = false;
         setMobileNextReadActive(false);
         const slot = document.getElementById('mobile-next-read-slot');
-        if (slot) {
-            slot.classList.remove('expanded');
-            slot.innerHTML = '';
-        }
+        if (slot) slot.innerHTML = '';
         syncMobileNavSwapHeight();
     }
 
