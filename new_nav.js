@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-24-mobile-community-pills';
+    window.navVersion = '2026-12-24-mobile-contextual-nav';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -459,6 +459,7 @@ function initNavigationScript() {
         <style>
             :root { --primary: #000; --nav-bg: #ffffff; --pill-bg: #f1f3f5; --text-inactive: #000000; --dropdown-glass: rgba(255, 255, 255, 0.95); --separator-color: #e9ecef; }
             #village-nav-container { background: var(--nav-bg); padding: 12px 0 0 0; width: 100%; position: relative; box-sizing: border-box; z-index: 8; overflow: visible; }
+            #mobile-context-nav { display: none; }
             #mobile-next-read-slot { display: none; }
             @media (min-width: 991px) {
                 #nav.show-below-new-nav { display: block !important; position: relative; top: 0; margin-top: 0; z-index: 999; width: 100%; }
@@ -673,6 +674,38 @@ function initNavigationScript() {
                     font-weight: 600;
                 }
                 #village-nav-container.mobile-show-parents .bottom-row.active { display: none !important; }
+                #village-nav-container.mobile-context-active .top-row,
+                #village-nav-container.mobile-context-active .bottom-row { display: none !important; }
+                #village-nav-container.mobile-context-active #mobile-context-nav {
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    width: 100%;
+                    overflow-x: auto;
+                    padding: 8px 10px 10px;
+                    box-sizing: border-box;
+                    -webkit-overflow-scrolling: touch;
+                }
+                #mobile-context-nav .context-pill {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 8px;
+                    flex: 0 0 auto;
+                    border: 1.5px solid #1f4d32;
+                    border-radius: 999px;
+                    background: #fff;
+                    color: #111827;
+                    font: inherit;
+                    font-size: 14px;
+                    font-weight: 700;
+                    line-height: 1;
+                    text-decoration: none;
+                    padding: 10px 14px;
+                    white-space: nowrap;
+                    cursor: pointer;
+                }
+                #mobile-context-nav .context-pill svg { width: 18px; height: 18px; flex: 0 0 auto; }
+                #village-nav-container.mobile-next-read-active #mobile-context-nav { display: none !important; }
                 #mobile-next-read-slot {
                     display: flex;
                     align-items: center;
@@ -3538,7 +3571,7 @@ function initNavigationScript() {
         const currentY = getCurrentScrollTop();
         const delta = currentY - mobileNextReadLastScrollY;
         mobileNextReadLastScrollY = currentY;
-        if (currentY < MOBILE_COMPACT_SHOW_SCROLL_PX) {
+        if (currentY < MOBILE_COMPACT_SHOW_SCROLL_PX || !isArticlePath(normalizePath(window.location.pathname))) {
             mobileCompactScrollWanted = false;
             mobileNextReadScrollWanted = false;
             setMobileNextReadActive(false);
@@ -3585,16 +3618,153 @@ function initNavigationScript() {
         setMobileParentPillOnly(false);
     }
 
+    function getMobilePageKind() {
+        const path = normalizePath(window.location.pathname);
+        if (path === '/' || path === '') return 'home';
+        if (isArticlePath(path)) return 'article';
+        return 'category';
+    }
+
+    function clearMobileContextNav() {
+        const container = document.getElementById('village-nav-container');
+        if (container) container.classList.remove('mobile-context-active');
+        const row = document.getElementById('mobile-context-nav');
+        if (row) row.innerHTML = '';
+    }
+
+    function contextPillIcon(kind) {
+        if (kind === 'copy') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l1.41-1.41a5 5 0 0 0-7.07-7.07L10 5.93"/><path d="M14 11a5 5 0 0 0-7.07 0L5.5 12.43a5 5 0 0 0 7.07 7.07L14 18.07"/></svg>';
+        if (kind === 'mail') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
+        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>';
+    }
+
+    function getContextNewsletterUrl() {
+        const parent = resolveActiveParentFromPath(normalizePath(window.location.pathname));
+        if (parent && parent.type === 'community') {
+            const row = document.getElementById('community-' + parent.key);
+            const link = row ? Array.from(row.querySelectorAll('a')).find(a => /newsletter/i.test(a.textContent || '')) : null;
+            if (link && link.href) return link.href;
+        }
+        return base + '/newsletters';
+    }
+
+    function getContextCategoryTarget() {
+        const parent = resolveActiveParentFromPath(normalizePath(window.location.pathname));
+        if (parent && parent.type === 'community') {
+            const name = COMMUNITY_DISPLAY_NAMES[parent.key] || 'this community';
+            return { label: 'More from ' + name, href: routes.communities[parent.key] || base + '/' };
+        }
+        if (parent && parent.type === 'category' && routes.categories[parent.key]) {
+            const labels = { sports: 'Sports', obituaries: 'Obituaries', agriculture: 'Agriculture', opinions: 'Opinion', crime: 'Crime' };
+            return { label: 'More from ' + (labels[parent.key] || 'this section'), href: routes.categories[parent.key] };
+        }
+        const parentPath = getParentPath(window.location.pathname);
+        return { label: 'More from this section', href: parentPath || '/' };
+    }
+
+    function getCategoryContextLinks() {
+        const path = normalizePath(window.location.pathname);
+        const activeRow = document.querySelector('.bottom-row.active');
+        const links = activeRow ? Array.from(activeRow.querySelectorAll('a.text-link')) : [];
+        const seen = new Set();
+        return links.filter(link => {
+            try {
+                const linkPath = normalizePath(new URL(link.href).pathname);
+                if (linkPath === path || seen.has(link.href)) return false;
+                seen.add(link.href);
+                return true;
+            } catch (_) {
+                return false;
+            }
+        });
+    }
+
+    function renderMobileContextNav() {
+        const container = document.getElementById('village-nav-container');
+        if (!container || !isMobileNavViewport()) return;
+        let row = document.getElementById('mobile-context-nav');
+        if (!row) {
+            row = document.createElement('div');
+            row.id = 'mobile-context-nav';
+            container.appendChild(row);
+        }
+        const kind = getMobilePageKind();
+        row.innerHTML = '';
+        if (kind === 'home') {
+            container.classList.remove('mobile-context-active');
+            return;
+        }
+        container.classList.add('mobile-context-active');
+        container.classList.remove('mobile-show-parents');
+        closeMobileParentSwitcher();
+
+        if (kind === 'article') {
+            const copy = document.createElement('button');
+            copy.type = 'button';
+            copy.className = 'context-pill';
+            copy.innerHTML = contextPillIcon('copy') + '<span>Copy link</span>';
+            copy.addEventListener('click', async () => {
+                const label = copy.querySelector('span');
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        await navigator.clipboard.writeText(window.location.href);
+                    } else {
+                        const input = document.createElement('input');
+                        input.value = window.location.href;
+                        document.body.appendChild(input);
+                        input.select();
+                        document.execCommand('copy');
+                        input.remove();
+                    }
+                    if (label) label.textContent = 'Copied';
+                    window.setTimeout(() => { if (label) label.textContent = 'Copy link'; }, 1600);
+                } catch (_) {
+                    if (label) label.textContent = 'Copy link';
+                }
+            });
+            const newsletter = document.createElement('a');
+            newsletter.className = 'context-pill';
+            newsletter.href = getContextNewsletterUrl();
+            newsletter.innerHTML = contextPillIcon('mail') + '<span>Newsletter</span>';
+            const more = document.createElement('a');
+            more.className = 'context-pill';
+            const target = getContextCategoryTarget();
+            more.href = target.href;
+            more.innerHTML = contextPillIcon('more') + '<span>' + target.label + '</span>';
+            row.appendChild(copy);
+            row.appendChild(newsletter);
+            row.appendChild(more);
+            return;
+        }
+
+        const links = getCategoryContextLinks();
+        if (!links.length) {
+            container.classList.remove('mobile-context-active');
+            return;
+        }
+        links.forEach(link => {
+            const pill = document.createElement('a');
+            pill.className = 'context-pill';
+            pill.href = link.href;
+            pill.textContent = (link.textContent || '').trim();
+            if (link.target) pill.target = link.target;
+            if (link.rel) pill.rel = link.rel;
+            row.appendChild(pill);
+        });
+    }
+
     function syncMobileNavLayout() {
         if (!isMobileNavViewport()) {
             restoreDesktopChildRows();
             clearMobileHomepageParent();
             clearMobileParentPillOnly();
             clearMobileNextRead();
+            clearMobileContextNav();
             syncBodyContainerTopOffset();
             return;
         }
         prepareMobileParentChildRow();
+        renderMobileContextNav();
         bindMobileNextReadScroll();
         bindMobileChildFlowRefresh();
         const activeBottomRow = document.querySelector('.bottom-row.active .bottom-row-inner');
