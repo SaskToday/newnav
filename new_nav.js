@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-24-mobile-context-nav-tweak';
+    window.navVersion = '2026-12-24-mobile-article-more-section';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -756,6 +756,22 @@ function initNavigationScript() {
                     color: #111827;
                     text-decoration: underline;
                     text-underline-offset: 3px;
+                }
+                #mobile-context-nav .context-more {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 4px;
+                    flex: 0 0 auto;
+                    color: #111827;
+                    font-size: 14px;
+                    font-weight: 700;
+                    text-decoration: none;
+                    white-space: nowrap;
+                }
+                #mobile-context-nav .context-more svg {
+                    width: 16px;
+                    height: 16px;
+                    flex: 0 0 auto;
                 }
                 #village-nav-container.mobile-next-read-active #mobile-context-nav { display: none !important; }
                 #mobile-next-read-slot {
@@ -3696,6 +3712,7 @@ function initNavigationScript() {
     function contextPillIcon(kind) {
         if (kind === 'copy') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l1.41-1.41a5 5 0 0 0-7.07-7.07L10 5.93"/><path d="M14 11a5 5 0 0 0-7.07 0L5.5 12.43a5 5 0 0 0 7.07 7.07L14 18.07"/></svg>';
         if (kind === 'mail') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>';
+        if (kind === 'back') return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>';
         return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>';
     }
 
@@ -3712,15 +3729,15 @@ function initNavigationScript() {
     function getContextCategoryTarget() {
         const parent = resolveActiveParentFromPath(normalizePath(window.location.pathname));
         if (parent && parent.type === 'community') {
-            const name = COMMUNITY_DISPLAY_NAMES[parent.key] || 'this community';
-            return { label: 'More from ' + name, href: routes.communities[parent.key] || base + '/' };
+            const name = COMMUNITY_DISPLAY_NAMES[parent.key] || 'Community';
+            return { label: 'More ' + name, href: routes.communities[parent.key] || base + '/' };
         }
         if (parent && parent.type === 'category' && routes.categories[parent.key]) {
             const labels = { sports: 'Sports', obituaries: 'Obituaries', agriculture: 'Agriculture', opinions: 'Opinion', crime: 'Crime' };
-            return { label: 'More from ' + (labels[parent.key] || 'this section'), href: routes.categories[parent.key] };
+            return { label: 'More ' + (labels[parent.key] || 'Section'), href: routes.categories[parent.key] };
         }
         const parentPath = getParentPath(window.location.pathname);
-        return { label: 'More from this section', href: parentPath || '/' };
+        return { label: 'More Section', href: parentPath || '/' };
     }
 
     function getCategoryParentLabel() {
@@ -3812,14 +3829,20 @@ function initNavigationScript() {
             newsletter.className = 'context-pill';
             newsletter.href = getContextNewsletterUrl();
             newsletter.innerHTML = contextPillIcon('mail') + '<span>Newsletter</span>';
-            const more = document.createElement('a');
-            more.className = 'context-pill';
             const target = getContextCategoryTarget();
+            const more = document.createElement('a');
+            more.className = 'context-more';
             more.href = target.href;
-            more.innerHTML = contextPillIcon('more') + '<span>' + target.label + '</span>';
+            more.innerHTML = contextPillIcon('back') + '<span>' + target.label + '</span>';
+            const pipe = document.createElement('span');
+            pipe.className = 'context-pipe';
+            pipe.setAttribute('aria-hidden', 'true');
+            pipe.textContent = '|';
+            container.classList.add('mobile-category-context');
+            row.appendChild(more);
+            row.appendChild(pipe);
             row.appendChild(copy);
             row.appendChild(newsletter);
-            row.appendChild(more);
             return;
         }
 
