@@ -42,7 +42,7 @@ function initNavigationScript() {
     window.navScriptLoaded = true;
 
     // Version identifier - check in console: window.navVersion
-    window.navVersion = '2026-12-24-mobile-child-row-unstick';
+    window.navVersion = '2026-12-24-default-mobile-header-scroll';
     if (console && console.log) {
         console.log('%cNew Nav Script Loaded', 'color: #016A1B; font-weight: bold; font-size: 12px;', 'Version:', window.navVersion);
     }
@@ -416,10 +416,14 @@ function initNavigationScript() {
         if (!header) return;
         const headerFixed = getComputedStyle(header).position === 'fixed';
         if (!isMobileNavViewport() || !headerFixed) {
+            document.documentElement.style.removeProperty('--village-nav-mobile-header-hide');
             if (bodyContainer) bodyContainer.style.removeProperty('margin-top');
             if (host) host.style.removeProperty('margin-top');
             return;
         }
+        // Village hides the mobile header on scroll down. The custom nav makes
+        // that header taller than the default 60px bar, so hide the full height.
+        document.documentElement.style.setProperty('--village-nav-mobile-header-hide', `${header.offsetHeight}px`);
         const headerOffset = `${header.offsetHeight}px`;
         // Child row lives in normal flow. If it sits between the fixed header
         // and the page content, the host itself clears the header and the
@@ -548,12 +552,10 @@ function initNavigationScript() {
             @media (max-width: 991px) {
                 #home-trigger { display: none !important; }
                 .category-icon-wrapper { display: none !important; }
-                body.scroll header,
-                body.scrollup header,
-                body.scrolled header,
-                .scroll header,
-                .scrollup header,
-                .scrolled header { top: 0 !important; }
+                body.scroll:not(.scrollup) header,
+                .scroll:not(.scrollup) header {
+                    top: calc(-1 * var(--village-nav-mobile-header-hide, 60px)) !important;
+                }
                 .top-row {
                     padding-left: 10px;
                     position: relative;
